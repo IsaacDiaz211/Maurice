@@ -2,7 +2,7 @@
 
 ## Stack
 - **Runtime**: Bun.js
-- **Frontend**: React 19
+- **Frontend**: React 19 (100% React, sin HTML estático)
 - **BD**: SQLite (bun:sqlite)
 - **APIs externas**: Mistral OCR, ArgentinaDatos (feriados)
 
@@ -51,16 +51,14 @@ Los feriados se obtienen automáticamente de `api.argentinadatos.com` para el a�
 ## Estructura
 ```
 src/
-├── server.ts          # Servidor Bun + API routes
+├── server.ts          # Servidor Bun + API routes + HTML shell
 ├── db.ts              # SQLite (bun:sqlite)
 ├── agent.ts           # Motor de reglas (máquina de estados)
 ├── ocr.ts             # Integración Mistral OCR
 ├── asistencia.ts      # Cálculo de días de clase y porcentajes
 ├── feriados.ts        # API ArgentinaDatos
 └── frontend/
-    ├── index.html
-    ├── app.tsx        # Entry point React
-    ├── App.tsx        # Componente principal
+    ├── App.tsx        # Componente React principal (100% React)
     └── styles.css
 ```
 

@@ -99,7 +99,7 @@ export async function procesarMensaje(
 function manejarIdle(lower: string, contexto: AgentContext): AgentResponse {
   if (lower.includes("hola") || lower.includes("ayuda") || lower.includes("menu")) {
     return {
-      message: "¡Hola! Soy un Agente Inteligente Basado en Reglas. Puedo ayudarte con:\n\n1. **OCR de PDFs** - Convertí archivos PDF escaneados a Markdown usando IA. Escribí 'ocr' o 'pdf' para empezar.\n2. **Control de Asistencia** - Calculá tu porcentaje de asistencia a materias. Escribí 'asistencia' para empezar.\n3. **Configurar API Key** - Configurá tu clave de Mistral para usar el OCR. Escribí 'configurar api key'.\n\n¿En qué puedo ayudarte?",
+      message: "¡Hola! Soy Maurice un Agente Inteligente Basado en Reglas. Puedo ayudarte con:\n\n1. **OCR de PDFs** - Convertí archivos PDF escaneados a Markdown usando IA. Escribí 'ocr' o 'pdf' para empezar.\n2. **Control de Asistencia** - Calculá tu porcentaje de asistencia a materias. Escribí 'asistencia' para empezar.\n3. **Configurar API Key** - Configurá tu clave de Mistral para usar el OCR. Escribí 'configurar api key'.\n\n¿En qué puedo ayudarte?",
       nextState: "idle",
     };
   }

@@ -27,22 +27,16 @@ interface AgentContext {
   selectedAsignaturaId?: number;
 }
 
-interface AgentResponse {
+interface ChatResponse {
   message: string;
   nextState: string;
+  contexto: AgentContext;
   data?: {
     accion?: string;
     apiKey?: string;
     pendiente?: unknown;
     recuperatorios?: string[];
   };
-}
-
-interface ChatResponse {
-  message: string;
-  nextState: string;
-  contexto: AgentContext;
-  data?: AgentResponse["data"];
 }
 
 function generarId(): string {
@@ -111,11 +105,6 @@ async function guardarAPIKey(apiKey: string) {
   if (!res.ok) throw new Error("Error guardando API key");
 }
 
-async function verificarAPIKey(): Promise<{ configured: boolean }> {
-  const res = await fetch("/api/config/api-key");
-  return res.json();
-}
-
 function App() {
   const [mensajes, setMensajes] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -171,7 +160,6 @@ function App() {
       let asstContent = response.message;
 
       if (response.data?.accion === "crear_asignatura") {
-        const pendiente = response.data.pendiente as Asignatura;
         await fetchAsignaturas().then(setAsignaturas);
         asstContent = response.message + "\n\n✅ Materia guardada correctamente.";
       }
@@ -434,5 +422,4 @@ function App() {
   );
 }
 
-const root = createRoot(document.getElementById("root")!);
-root.render(<App />);
+createRoot(document.getElementById("root")!).render(<App />);

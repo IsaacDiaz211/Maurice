@@ -1,6 +1,4 @@
 import { serve } from "bun";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
 import {
   getConfig,
   setConfig,
@@ -16,8 +14,8 @@ import { processPDFWithOCR } from "./ocr";
 import { calcularDiasClase, calcularPorcentajeAsistencia } from "./asistencia";
 import { fetchFeriados } from "./feriados";
 import { procesarMensaje, crearContextoInicial, type AgentContext } from "./agent";
+import homepage from "./frontend/index.html";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(Bun.env.PORT || "3000", 10);
 
 function corsHeaders() {
@@ -39,26 +37,6 @@ function error(message: string, status = 400) {
   return json({ error: message }, status);
 }
 
-function serveStatic(urlPath: string) {
-  let filePath: string;
-  if (urlPath === "/" || urlPath === "/index.html") {
-    filePath = join(__dirname, "frontend", "index.html");
-  } else if (urlPath === "/app.tsx") {
-    filePath = join(__dirname, "frontend", "app.tsx");
-  } else if (urlPath === "/styles.css") {
-    filePath = join(__dirname, "frontend", "styles.css");
-  } else {
-    return null;
-  }
-  const file = Bun.file(filePath);
-  if (file.size === 0) return null;
-  return new Response(file, {
-    headers: {
-      "Content-Type": urlPath.endsWith(".css") ? "text/css" : urlPath.endsWith(".html") ? "text/html" : "text/typescript",
-    },
-  });
-}
-
 async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -66,18 +44,6 @@ async function handleRequest(req: Request): Promise<Response> {
 
   if (method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders() });
-  }
-
-  if (path === "/" || path === "/index.html") {
-    const staticRes = serveStatic(path);
-    if (staticRes) return staticRes;
-    return error("Frontend no encontrado", 404);
-  }
-
-  if (path === "/app.tsx" || path === "/styles.css") {
-    const staticRes = serveStatic(path);
-    if (staticRes) return staticRes;
-    return error("Archivo no encontrado", 404);
   }
 
   if (path === "/api/chat" && method === "POST") {
@@ -219,12 +185,16 @@ async function handleRequest(req: Request): Promise<Response> {
     return json({ success: true });
   }
 
-  return error("Not found", 404);
+  return error("Ruta no encontrada", 404);
 }
 
 console.log(`🚀 Servidor iniciado en http://localhost:${PORT}`);
 
 serve({
   port: PORT,
+  development: Bun.env.NODE_ENV !== "production",
+  routes: {
+    "/": homepage,
+  },
   fetch: handleRequest,
 });

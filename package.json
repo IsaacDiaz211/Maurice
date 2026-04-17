@@ -5,8 +5,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "bun run src/server.ts",
-    "dev": "bun run --watch src/server.ts"
+    "start": "NODE_ENV=production bun run src/server.ts",
+    "dev": "NODE_ENV=development bun --hot src/server.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
