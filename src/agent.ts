@@ -1,16 +1,34 @@
-import type { AsignaturaCalculo, ResultadoAsistencia } from "./asistencia";
-import { calcularDiasClase, calcularPorcentajeAsistencia, esDiaDeClase } from "./asistencia";
-import { fetchFeriados } from "./feriados";
-import type { Feriado } from "./feriados";
+import type { SubjectCalculation } from "./attendance";
+import type { Holiday } from "./holidays";
 
-export type AgentState = "idle" | "ocr_init" | "ocr_upload" | "asistencia_init" | "asistencia_crear" | "asistencia_seleccionar" | "asistencia_nombre" | "asistencia_inicio" | "asistencia_fin" | "asistencia_dias" | "asistencia_porcentaje" | "asistencia_examenes" | "asistencia_recuperatorios" | "api_key_init" | "api_key_input";
+type PendingSubject = Partial<SubjectCalculation> & {
+  name: string;
+  minimumAttendancePercentage?: number;
+};
+
+export type AgentState =
+  | "idle"
+  | "ocr_init"
+  | "ocr_upload"
+  | "attendance_init"
+  | "attendance_create"
+  | "attendance_select"
+  | "attendance_name"
+  | "attendance_start"
+  | "attendance_finish"
+  | "attendance_days"
+  | "attendance_percentage"
+  | "attendance_exams"
+  | "attendance_makeup"
+  | "api_key_init"
+  | "api_key_input";
 
 export interface AgentContext {
   state: AgentState;
-  pendingOCRFile?: File;
-  pendingAsignatura?: Partial<AsignaturaCalculo> & { nombre: string; porcentaje_asistencia_min?: number };
-  selectedAsignaturaId?: number;
-  feriadosCache?: Record<number, Feriado[]>;
+  pendingOcrFile?: File;
+  pendingSubject?: PendingSubject;
+  selectedSubjectId?: number;
+  holidaysCache?: Record<number, Holiday[]>;
 }
 
 export interface AgentResponse {
@@ -19,7 +37,8 @@ export interface AgentResponse {
   data?: Record<string, unknown>;
 }
 
-const DIA_MAP: Record<string, number> = {
+const DAY_NAME_TO_NUMBER: Record<string, number> = {
+  domingo: 0,
   lunes: 1,
   martes: 2,
   miercoles: 3,
@@ -27,11 +46,9 @@ const DIA_MAP: Record<string, number> = {
   jueves: 4,
   viernes: 5,
   sabado: 6,
-  sábado: 6,
-  domingo: 0,
 };
 
-const DIA_MAP_INVERSO: Record<number, string> = {
+const DAY_NUMBER_TO_NAME: Record<number, string> = {
   0: "domingo",
   1: "lunes",
   2: "martes",
@@ -41,52 +58,52 @@ const DIA_MAP_INVERSO: Record<number, string> = {
   6: "sábado",
 };
 
-export function crearContextoInicial(): AgentContext {
+export function createInitialContext(): AgentContext {
   return { state: "idle" };
 }
 
-export async function procesarMensaje(
-  mensaje: string,
-  contexto: AgentContext
+export async function processMessage(
+  message: string,
+  context: AgentContext
 ): Promise<AgentResponse> {
-  const lower = mensaje.toLowerCase().trim();
+  const normalizedMessage = message.toLowerCase().trim();
 
-  switch (contexto.state) {
+  switch (context.state) {
     case "idle":
-      return manejarIdle(lower, contexto);
+      return handleIdle(normalizedMessage, context);
 
     case "ocr_init":
-      return manejarOCRInit(lower, contexto);
+      return handleOcrInit(normalizedMessage, context);
 
-    case "asistencia_init":
-      return manejarAsistenciaInit(lower, contexto);
+    case "attendance_init":
+      return handleAttendanceInit(normalizedMessage, context);
 
-    case "asistencia_crear":
-      return manejarAsistenciaCrear(lower, contexto);
+    case "attendance_create":
+      return handleAttendanceCreate(normalizedMessage, context);
 
-    case "asistencia_nombre":
-      return manejarAsistenciaNombre(lower, contexto);
+    case "attendance_name":
+      return handleAttendanceName(normalizedMessage, context);
 
-    case "asistencia_inicio":
-      return manejarAsistenciaInicio(lower, contexto);
+    case "attendance_start":
+      return handleAttendanceStart(normalizedMessage, context);
 
-    case "asistencia_fin":
-      return manejarAsistenciaFin(lower, contexto);
+    case "attendance_finish":
+      return handleAttendanceFinish(normalizedMessage, context);
 
-    case "asistencia_dias":
-      return manejarAsistenciaDias(lower, contexto);
+    case "attendance_days":
+      return handleAttendanceDays(normalizedMessage, context);
 
-    case "asistencia_porcentaje":
-      return manejarAsistenciaPorcentaje(lower, contexto);
+    case "attendance_percentage":
+      return handleAttendancePercentage(normalizedMessage, context);
 
-    case "asistencia_examenes":
-      return manejarAsistenciaExamenes(lower, contexto);
+    case "attendance_exams":
+      return handleAttendanceExams(normalizedMessage, context);
 
-    case "asistencia_recuperatorios":
-      return manejarAsistenciaRecuperatorios(lower, contexto);
+    case "attendance_makeup":
+      return handleAttendanceMakeup(normalizedMessage, context);
 
     case "api_key_init":
-      return manejarAPIKeyInit(lower, contexto);
+      return handleApiKeyInit(normalizedMessage, context);
 
     default:
       return {
@@ -96,36 +113,56 @@ export async function procesarMensaje(
   }
 }
 
-function manejarIdle(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.includes("hola") || lower.includes("ayuda") || lower.includes("menu")) {
+function handleIdle(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (
+    normalizedMessage.includes("hola")
+    || normalizedMessage.includes("ayuda")
+    || normalizedMessage.includes("menu")
+  ) {
     return {
       message: "¡Hola! Soy Maurice un Agente Inteligente Basado en Reglas. Puedo ayudarte con:\n\n1. **OCR de PDFs** - Convertí archivos PDF escaneados a Markdown usando IA. Escribí 'ocr' o 'pdf' para empezar.\n2. **Control de Asistencia** - Calculá tu porcentaje de asistencia a materias. Escribí 'asistencia' para empezar.\n3. **Configurar API Key** - Configurá tu clave de Mistral para usar el OCR. Escribí 'configurar api key'.\n\n¿En qué puedo ayudarte?",
       nextState: "idle",
     };
   }
 
-  if (lower.includes("ocr") || lower.includes("pdf") || lower.includes("archivo") || lower.includes("escaneado")) {
+  if (
+    normalizedMessage.includes("ocr")
+    || normalizedMessage.includes("pdf")
+    || normalizedMessage.includes("archivo")
+    || normalizedMessage.includes("escaneado")
+  ) {
     return {
       message: "Para procesar un PDF con OCR necesito tu API Key de Mistral. ¿Ya la tenés configurada? Respondé 'sí' o 'no'.",
       nextState: "ocr_init",
     };
   }
 
-  if (lower.includes("asistencia") || lower.includes("falta") || lower.includes("controlar")) {
+  if (
+    normalizedMessage.includes("asistencia")
+    || normalizedMessage.includes("falta")
+    || normalizedMessage.includes("controlar")
+  ) {
     return {
       message: "¿Querés consultar la asistencia de una materia existente o crear una nueva? Respondé 'existente' o 'nueva'.",
-      nextState: "asistencia_init",
+      nextState: "attendance_init",
     };
   }
 
-  if (lower.includes("configurar") && lower.includes("api") || lower.includes("api key")) {
+  if (
+    (normalizedMessage.includes("configurar") && normalizedMessage.includes("api"))
+    || normalizedMessage.includes("api key")
+  ) {
     return {
       message: "Para configurar o cambiar tu API Key de Mistral, respondé con la nueva clave. Si querés cancelar, escribí 'cancelar'.",
       nextState: "api_key_init",
     };
   }
 
-  if (lower.includes("hoy falté") || lower.includes("hoy falte") || lower.includes("registrar falta")) {
+  if (
+    normalizedMessage.includes("hoy falté")
+    || normalizedMessage.includes("hoy falte")
+    || normalizedMessage.includes("registrar falta")
+  ) {
     return {
       message: "Para registrar una falta necesito que primero selecciones una materia. Escribí 'asistencia' para comenzar.",
       nextState: "idle",
@@ -138,15 +175,19 @@ function manejarIdle(lower: string, contexto: AgentContext): AgentResponse {
   };
 }
 
-async function manejarOCRInit(lower: string, contexto: AgentContext): Promise<AgentResponse> {
-  if (lower.includes("sí") || lower.includes("si") || lower.includes("ok")) {
+function handleOcrInit(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (
+    normalizedMessage.includes("sí")
+    || normalizedMessage.includes("si")
+    || normalizedMessage.includes("ok")
+  ) {
     return {
       message: "¡Perfecto! Usá el botón de adjuntar archivo (📎) para subir tu PDF. Una vez que lo subas, lo procesaré con OCR y te devolveré el contenido en formato Markdown.",
       nextState: "ocr_upload",
     };
   }
 
-  if (lower.includes("no")) {
+  if (normalizedMessage.includes("no")) {
     return {
       message: "No hay problema. Para configurar tu API Key de Mistral, escribí 'configurar api key' y seguí las instrucciones.",
       nextState: "idle",
@@ -159,227 +200,239 @@ async function manejarOCRInit(lower: string, contexto: AgentContext): Promise<Ag
   };
 }
 
-function manejarAsistenciaInit(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.includes("existente")) {
+function handleAttendanceInit(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.includes("existente")) {
     return {
       message: "Estas son las materias disponibles. Escribí el número o nombre de la que querés consultar:\n\n[LISTA_MATERIAS]",
-      nextState: "asistencia_seleccionar",
+      nextState: "attendance_select",
     };
   }
 
-  if (lower.includes("nueva") || lower.includes("crear")) {
+  if (normalizedMessage.includes("nueva") || normalizedMessage.includes("crear")) {
     return {
       message: "¡Vamos a crear una nueva materia! Primero, ¿cómo se llama la asignatura?",
-      nextState: "asistencia_nombre",
+      nextState: "attendance_name",
     };
   }
 
   return {
     message: "Respondé 'existente' para consultar una materia guardada, o 'nueva' para crear una.",
-    nextState: "asistencia_init",
+    nextState: "attendance_init",
   };
 }
 
-function manejarAsistenciaCrear(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.includes("cancelar")) {
+function handleAttendanceCreate(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.includes("cancelar")) {
     return {
       message: "Operación cancelada. Volvé a escribir 'asistencia' cuando quieras.",
       nextState: "idle",
     };
   }
+
   return {
     message: "Para cancelar, escribí 'cancelar'.",
-    nextState: contexto.state,
+    nextState: context.state,
   };
 }
 
-function manejarAsistenciaNombre(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.length < 2) {
+function handleAttendanceName(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.length < 2) {
     return {
       message: "El nombre es muy corto. Ingresá un nombre válido para la asignatura.",
-      nextState: "asistencia_nombre",
+      nextState: "attendance_name",
     };
   }
 
   return {
-    message: `Materia: "${lower}". Ahora ingresá la fecha de **inicio** de clases (formato: YYYY-MM-DD, ej: 2026-04-01).`,
-    nextState: "asistencia_inicio",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura, nombre: lower } },
+    message: `Materia: "${normalizedMessage}". Ahora ingresá la fecha de **inicio** de clases (formato: YYYY-MM-DD, ej: 2026-04-01).`,
+    nextState: "attendance_start",
+    data: { pendingSubject: { ...context.pendingSubject, name: normalizedMessage } },
   };
 }
 
-function manejarAsistenciaInicio(lower: string, contexto: AgentContext): AgentResponse {
-  const fechaRegex = /^\d{4}-\d{2}-\d{2}$/;
-  if (!fechaRegex.test(lower)) {
+function handleAttendanceStart(normalizedMessage: string, context: AgentContext): AgentResponse {
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  if (!datePattern.test(normalizedMessage)) {
     return {
       message: "Formato inválido. Usá YYYY-MM-DD (ej: 2026-04-01).",
-      nextState: "asistencia_inicio",
+      nextState: "attendance_start",
     };
   }
 
-  const fecha = new Date(lower);
-  if (isNaN(fecha.getTime())) {
+  const parsedDate = new Date(normalizedMessage);
+  if (isNaN(parsedDate.getTime())) {
     return {
       message: "Fecha inválida. Ingresá una fecha válida.",
-      nextState: "asistencia_inicio",
+      nextState: "attendance_start",
     };
   }
 
   return {
-    message: `Inicio: ${lower}. Ahora ingresá la fecha de **fin** de clases (formato: YYYY-MM-DD).`,
-    nextState: "asistencia_fin",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura!, inicio: lower } },
+    message: `Inicio: ${normalizedMessage}. Ahora ingresá la fecha de **fin** de clases (formato: YYYY-MM-DD).`,
+    nextState: "attendance_finish",
+    data: { pendingSubject: { ...context.pendingSubject!, start: normalizedMessage } },
   };
 }
 
-function manejarAsistenciaFin(lower: string, contexto: AgentContext): AgentResponse {
-  const fechaRegex = /^\d{4}-\d{2}-\d{2}$/;
-  if (!fechaRegex.test(lower)) {
+function handleAttendanceFinish(normalizedMessage: string, context: AgentContext): AgentResponse {
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  if (!datePattern.test(normalizedMessage)) {
     return {
       message: "Formato inválido. Usá YYYY-MM-DD.",
-      nextState: "asistencia_fin",
+      nextState: "attendance_finish",
     };
   }
 
-  const fecha = new Date(lower);
-  if (isNaN(fecha.getTime())) {
+  const parsedDate = new Date(normalizedMessage);
+  if (isNaN(parsedDate.getTime())) {
     return {
       message: "Fecha inválida.",
-      nextState: "asistencia_fin",
+      nextState: "attendance_finish",
     };
   }
 
   return {
-    message: `Fin: ${lower}. Ahora indicame los **días de clase** separados por coma. Ejemplo: 'lunes, jueves' o 'martes y viernes'.`,
-    nextState: "asistencia_dias",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura!, fin: lower } },
+    message: `Fin: ${normalizedMessage}. Ahora indicame los **días de clase** separados por coma. Ejemplo: 'lunes, jueves' o 'martes y viernes'.`,
+    nextState: "attendance_days",
+    data: { pendingSubject: { ...context.pendingSubject!, end: normalizedMessage } },
   };
 }
 
-function manejarAsistenciaDias(lower: string, contexto: AgentContext): AgentResponse {
-  const diasTexto = lower.replace(/y/g, ",").split(",").map(d => d.trim().toLowerCase());
-  const diasNumeros: number[] = [];
+function handleAttendanceDays(normalizedMessage: string, context: AgentContext): AgentResponse {
+  const dayTokens = normalizedMessage
+    .replace(/y/g, ",")
+    .split(",")
+    .map(day => day.trim().toLowerCase());
+  const dayNumbers: number[] = [];
 
-  for (const dia of diasTexto) {
-    if (dia === "") continue;
-    const num = DIA_MAP[dia];
-    if (num === undefined) {
+  for (const dayName of dayTokens) {
+    if (dayName === "") continue;
+
+    const dayNumber = DAY_NAME_TO_NUMBER[dayName];
+    if (dayNumber === undefined) {
       return {
-        message: `No reconocí el día "${dia}". Usá: lunes, martes, miércoles, jueves, viernes, sábado, domingo.`,
-        nextState: "asistencia_dias",
+        message: `No reconocí el día "${dayName}". Usá: lunes, martes, miércoles, jueves, viernes, sábado, domingo.`,
+        nextState: "attendance_days",
       };
     }
-    diasNumeros.push(num);
+
+    dayNumbers.push(dayNumber);
   }
 
-  if (diasNumeros.length === 0) {
+  if (dayNumbers.length === 0) {
     return {
       message: "No ingresaste ningún día válido.",
-      nextState: "asistencia_dias",
+      nextState: "attendance_days",
     };
   }
 
-  const diasLegibles = diasNumeros.map(d => DIA_MAP_INVERSO[d]).join(", ");
+  const readableDays = dayNumbers.map(dayNumber => DAY_NUMBER_TO_NAME[dayNumber]).join(", ");
 
   return {
-    message: `Días: ${diasLegibles}. Ahora ingresá el **porcentaje mínimo de asistencia** requerido (ej: 75 para 75%).`,
-    nextState: "asistencia_porcentaje",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura!, diasSemana: diasNumeros } },
+    message: `Días: ${readableDays}. Ahora ingresá el **porcentaje mínimo de asistencia** requerido (ej: 75 para 75%).`,
+    nextState: "attendance_percentage",
+    data: { pendingSubject: { ...context.pendingSubject!, weekdays: dayNumbers } },
   };
 }
 
-function manejarAsistenciaPorcentaje(lower: string, contexto: AgentContext): AgentResponse {
-  const porcentaje = parseInt(lower, 10);
-  if (isNaN(porcentaje) || porcentaje < 0 || porcentaje > 100) {
+function handleAttendancePercentage(normalizedMessage: string, context: AgentContext): AgentResponse {
+  const minimumPercentage = parseInt(normalizedMessage, 10);
+  if (isNaN(minimumPercentage) || minimumPercentage < 0 || minimumPercentage > 100) {
     return {
       message: "Ingresá un porcentaje válido entre 0 y 100.",
-      nextState: "asistencia_porcentaje",
+      nextState: "attendance_percentage",
     };
   }
 
   return {
-    message: `Porcentaje mínimo: ${porcentaje}%. ¿Hay fechas de **exámenes**? Ingresalas separadas por coma (formato: YYYY-MM-DD) o escribí 'ninguno' si no hay.`,
-    nextState: "asistencia_examenes",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura!, porcentaje_asistencia_min: porcentaje } },
+    message: `Porcentaje mínimo: ${minimumPercentage}%. ¿Hay fechas de **exámenes**? Ingresalas separadas por coma (formato: YYYY-MM-DD) o escribí 'ninguno' si no hay.`,
+    nextState: "attendance_exams",
+    data: {
+      pendingSubject: {
+        ...context.pendingSubject!,
+        minimumAttendancePercentage: minimumPercentage,
+      },
+    },
   };
 }
 
-function manejarAsistenciaExamenes(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.includes("ninguno") || lower.trim() === "") {
+function handleAttendanceExams(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.includes("ninguno") || normalizedMessage.trim() === "") {
     return {
       message: "¿Hay fechas de **recuperatorios**? Ingresalas separadas por coma (formato: YYYY-MM-DD) o escribí 'ninguno'.",
-      nextState: "asistencia_recuperatorios",
-      data: { pendingAsignatura: { ...contexto.pendingAsignatura!, examenes: [] } },
+      nextState: "attendance_makeup",
+      data: { pendingSubject: { ...context.pendingSubject!, exams: [] } },
     };
   }
 
-  const fechas = lower.split(",").map(f => f.trim());
-  const validas = fechas.every(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
+  const examDates = normalizedMessage.split(",").map(date => date.trim());
+  const allDatesValid = examDates.every(date => /^\d{4}-\d{2}-\d{2}$/.test(date));
 
-  if (!validas) {
+  if (!allDatesValid) {
     return {
       message: "Alguna fecha es inválida. Usá formato YYYY-MM-DD separadas por coma, o escribí 'ninguno'.",
-      nextState: "asistencia_examenes",
+      nextState: "attendance_exams",
     };
   }
 
   return {
     message: "¿Hay fechas de **recuperatorios**? Ingresalas separadas por coma (formato: YYYY-MM-DD) o escribí 'ninguno'.",
-    nextState: "asistencia_recuperatorios",
-    data: { pendingAsignatura: { ...contexto.pendingAsignatura!, examenes: fechas } },
+    nextState: "attendance_makeup",
+    data: { pendingSubject: { ...context.pendingSubject!, exams: examDates } },
   };
 }
 
-function manejarAsistenciaRecuperatorios(lower: string, contexto: AgentContext): AgentResponse {
-  let recuperatorios: string[] = [];
+function handleAttendanceMakeup(normalizedMessage: string, context: AgentContext): AgentResponse {
+  let makeupDates: string[] = [];
 
-  if (!lower.includes("ninguno") && lower.trim() !== "") {
-    const fechas = lower.split(",").map(f => f.trim());
-    const validas = fechas.every(f => /^\d{4}-\d{2}-\d{2}$/.test(f));
+  if (!normalizedMessage.includes("ninguno") && normalizedMessage.trim() !== "") {
+    const parsedDates = normalizedMessage.split(",").map(date => date.trim());
+    const allDatesValid = parsedDates.every(date => /^\d{4}-\d{2}-\d{2}$/.test(date));
 
-    if (!validas) {
+    if (!allDatesValid) {
       return {
         message: "Alguna fecha es inválida. Usá formato YYYY-MM-DD o escribí 'ninguno'.",
-        nextState: "asistencia_recuperatorios",
+        nextState: "attendance_makeup",
       };
     }
-    recuperatorios = fechas;
+
+    makeupDates = parsedDates;
   }
 
-  const pendiente = contexto.pendingAsignatura!;
-  const resumen = `
+  const pendingSubject = context.pendingSubject!;
+  const summary = `
 **Resumen de la materia creada:**
-- Nombre: ${pendiente.nombre}
-- Inicio: ${pendiente.inicio}
-- Fin: ${pendiente.fin}
-- Días: ${(pendiente.diasSemana || []).map(d => DIA_MAP_INVERSO[d]).join(", ")}
-- Asistencia mínima: ${pendiente.porcentaje_asistencia_min}%
-- Exámenes: ${(pendiente.examenes || []).length > 0 ? (pendiente.examenes || []).join(", ") : "Ninguno"}
-- Recuperatorios: ${recuperatorios.length > 0 ? recuperatorios.join(", ") : "Ninguno"}
+- Nombre: ${pendingSubject.name}
+- Inicio: ${pendingSubject.start}
+- Fin: ${pendingSubject.end}
+- Días: ${(pendingSubject.weekdays || []).map(dayNumber => DAY_NUMBER_TO_NAME[dayNumber]).join(", ")}
+- Asistencia mínima: ${pendingSubject.minimumAttendancePercentage}%
+- Exámenes: ${(pendingSubject.exams || []).length > 0 ? (pendingSubject.exams || []).join(", ") : "Ninguno"}
+- Recuperatorios: ${makeupDates.length > 0 ? makeupDates.join(", ") : "Ninguno"}
 
 ¡Materia guardada exitosamente! Ahora podés escribir 'asistencia' para consultar o 'hoy falté' para registrar una falta.
 `.trim();
 
   return {
-    message: resumen,
+    message: summary,
     nextState: "idle",
     data: {
-      pendiente,
-      recuperatorios,
-      accion: "crear_asignatura",
+      pendingSubject,
+      makeupDates,
+      action: "create_subject",
     },
   };
 }
 
-function manejarAPIKeyInit(lower: string, contexto: AgentContext): AgentResponse {
-  if (lower.includes("cancelar")) {
+function handleApiKeyInit(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.includes("cancelar")) {
     return {
       message: "Operación cancelada.",
       nextState: "idle",
     };
   }
 
-  if (lower.length < 10) {
+  if (normalizedMessage.length < 10) {
     return {
       message: "La API Key parece muy corta. Verificá que sea correcta o escribí 'cancelar' para salir.",
       nextState: "api_key_init",
@@ -390,8 +443,8 @@ function manejarAPIKeyInit(lower: string, contexto: AgentContext): AgentResponse
     message: "¡API Key guardada exitosamente! Ahora podés usar la función de OCR. Escribí 'ocr' para empezar.",
     nextState: "idle",
     data: {
-      accion: "guardar_api_key",
-      apiKey: lower.trim(),
+      action: "save_api_key",
+      apiKey: normalizedMessage.trim(),
     },
   };
 }

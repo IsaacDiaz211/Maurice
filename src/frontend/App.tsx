@@ -9,55 +9,57 @@ interface Message {
   markdown?: string;
 }
 
-interface Asignatura {
+interface Subject {
   id: number;
-  nombre: string;
-  inicio: string;
-  fin: string;
-  dias_semana: string;
-  porcentaje_asistencia_min: number;
-  examenes: string;
-  recuperatorios: string;
+  name: string;
+  start: string;
+  end: string;
+  weekdays: string;
+  minimumAttendancePercentage: number;
+  exams: string;
+  makeupExams: string;
   created_at: string;
 }
 
 interface AgentContext {
   state: string;
-  pendingAsignatura?: unknown;
-  selectedAsignaturaId?: number;
+  pendingOcrFile?: unknown;
+  pendingSubject?: unknown;
+  selectedSubjectId?: number;
+  holidaysCache?: unknown;
 }
 
 interface ChatResponse {
   message: string;
   nextState: string;
-  contexto: AgentContext;
+  context: AgentContext;
   data?: {
-    accion?: string;
+    action?: string;
     apiKey?: string;
-    pendiente?: unknown;
-    recuperatorios?: string[];
+    pendingSubject?: unknown;
+    makeupDates?: string[];
   };
 }
 
-function generarId(): string {
+function generateId(): string {
   return Math.random().toString(36).slice(2, 11);
 }
 
-function formatearHora(fecha: Date): string {
-  return fecha.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+function formatTime(date: Date): string {
+  return date.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
 }
 
-async function enviarMensaje(mensaje: string, contexto?: AgentContext): Promise<ChatResponse> {
+async function sendMessage(message: string, context?: AgentContext): Promise<ChatResponse> {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mensaje, contexto }),
+    body: JSON.stringify({ message, context }),
   });
   if (!res.ok) throw new Error("Error enviando mensaje");
   return res.json();
 }
 
-async function subirPDF(file: File): Promise<{ markdown: string; pages: number }> {
+async function uploadPDF(file: File): Promise<{ markdown: string; pages: number }> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -74,29 +76,29 @@ async function subirPDF(file: File): Promise<{ markdown: string; pages: number }
   return res.json();
 }
 
-async function fetchAsignaturas(): Promise<Asignatura[]> {
+async function fetchSubjects(): Promise<Subject[]> {
   const res = await fetch("/api/asignaturas");
   if (!res.ok) return [];
   return res.json();
 }
 
-async function fetchAsistencia(id: number) {
+async function fetchAttendance(id: number) {
   const res = await fetch(`/api/asistencia?id=${id}`);
   if (!res.ok) throw new Error("Error obteniendo asistencia");
   return res.json();
 }
 
-async function registrarFaltaAPI(asignaturaId: number, fecha: string) {
+async function registerAbsenceAPI(subjectId: number, date: string) {
   const res = await fetch("/api/faltas", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ asignatura_id: asignaturaId, fecha }),
+    body: JSON.stringify({ subject_id: subjectId, date }),
   });
   if (!res.ok) throw new Error("Error registrando falta");
   return res.json();
 }
 
-async function guardarAPIKey(apiKey: string) {
+async function saveAPIKey(apiKey: string) {
   const res = await fetch("/api/config/api-key", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -106,142 +108,142 @@ async function guardarAPIKey(apiKey: string) {
 }
 
 function App() {
-  const [mensajes, setMensajes] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-  const [cargando, setCargando] = useState(false);
-  const [contexto, setContexto] = useState<AgentContext | undefined>();
-  const [asignaturas, setAsignaturas] = useState<Asignatura[]>([]);
-  const [mostrarPanel, setMostrarPanel] = useState(false);
-  const [procesandoOCR, setProcesandoOCR] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [context, setContext] = useState<AgentContext | undefined>();
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [showPanel, setShowPanel] = useState(false);
+  const [processingOCR, setProcessingOCR] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [mensajes]);
+  }, [messages]);
 
   useEffect(() => {
-    cargarAsignaturas();
-    setMensajes([{
-      id: generarId(),
+    loadSubjects();
+    setMessages([{
+      id: generateId(),
       role: "assistant",
       content: "¡Hola! Soy un Agente Inteligente Basado en Reglas. Puedo ayudarte con:\n\n1. **OCR de PDFs** - Convertí archivos PDF escaneados a Markdown usando IA. Escribí 'ocr' o 'pdf' para empezar.\n2. **Control de Asistencia** - Calculá tu porcentaje de asistencia a materias. Escribí 'asistencia' para empezar.\n3. **Configurar API Key** - Configurá tu clave de Mistral para usar el OCR. Escribí 'configurar api key'.\n\n¿En qué puedo ayudarte?",
       timestamp: new Date(),
     }]);
   }, []);
 
-  async function cargarAsignaturas() {
+  async function loadSubjects() {
     try {
-      const data = await fetchAsignaturas();
-      setAsignaturas(data);
+      const data = await fetchSubjects();
+      setSubjects(data);
     } catch (e) {
       console.error(e);
     }
   }
 
-  async function manejarEnviar(e?: React.FormEvent) {
+  async function handleSend(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!input.trim() || cargando) return;
+    if (!input.trim() || loading) return;
 
     const userMsg: Message = {
-      id: generarId(),
+      id: generateId(),
       role: "user",
       content: input.trim(),
       timestamp: new Date(),
     };
 
-    setMensajes(prev => [...prev, userMsg]);
+    setMessages(prev => [...prev, userMsg]);
     setInput("");
-    setCargando(true);
+    setLoading(true);
 
     try {
-      const response = await enviarMensaje(input.trim(), contexto);
+      const response = await sendMessage(input.trim(), context);
 
-      let asstContent = response.message;
+      let assistantContent = response.message;
 
-      if (response.data?.accion === "crear_asignatura") {
-        await fetchAsignaturas().then(setAsignaturas);
-        asstContent = response.message + "\n\n✅ Materia guardada correctamente.";
+      if (response.data?.action === "create_subject") {
+        await fetchSubjects().then(setSubjects);
+        assistantContent = response.message + "\n\n✅ Materia guardada correctamente.";
       }
 
-      if (asstContent.includes("[LISTA_MATERIAS]")) {
-        const lista = asignaturas.map((a, i) => `${i + 1}. **${a.nombre}** (${a.inicio} al ${a.fin})`).join("\n");
-        asstContent = asstContent.replace("[LISTA_MATERIAS]", lista || "No hay materias cargadas.");
+      if (assistantContent.includes("[LISTA_MATERIAS]")) {
+        const list = subjects.map((s, i) => `${i + 1}. **${s.name}** (${s.start} al ${s.end})`).join("\n");
+        assistantContent = assistantContent.replace("[LISTA_MATERIAS]", list || "No hay materias cargadas.");
       }
 
-      const asstMsg: Message = {
-        id: generarId(),
+      const assistantMsg: Message = {
+        id: generateId(),
         role: "assistant",
-        content: asstContent,
+        content: assistantContent,
         timestamp: new Date(),
       };
 
-      setMensajes(prev => [...prev, asstMsg]);
-      setContexto(response.contexto);
+      setMessages(prev => [...prev, assistantMsg]);
+      setContext(response.context);
     } catch (err) {
-      const errMsg: Message = {
-        id: generarId(),
+      const errorMsg: Message = {
+        id: generateId(),
         role: "assistant",
         content: "Error: " + (err instanceof Error ? err.message : "Error desconocido"),
         timestamp: new Date(),
       };
-      setMensajes(prev => [...prev, errMsg]);
+      setMessages(prev => [...prev, errorMsg]);
     } finally {
-      setCargando(false);
+      setLoading(false);
     }
   }
 
-  async function manejarArchivo(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.type !== "application/pdf") {
-      const errMsg: Message = {
-        id: generarId(),
+      const errorMsg: Message = {
+        id: generateId(),
         role: "assistant",
         content: "Solo se permiten archivos PDF.",
         timestamp: new Date(),
       };
-      setMensajes(prev => [...prev, errMsg]);
+      setMessages(prev => [...prev, errorMsg]);
       return;
     }
 
-    setProcesandoOCR(true);
+    setProcessingOCR(true);
 
     const userMsg: Message = {
-      id: generarId(),
+      id: generateId(),
       role: "user",
       content: `📎 Archivo adjunto: ${file.name}`,
       timestamp: new Date(),
     };
-    setMensajes(prev => [...prev, userMsg]);
+    setMessages(prev => [...prev, userMsg]);
 
     try {
-      const result = await subirPDF(file);
+      const result = await uploadPDF(file);
 
-      const asstMsg: Message = {
-        id: generarId(),
+      const assistantMsg: Message = {
+        id: generateId(),
         role: "assistant",
         content: `✅ OCR completado. ${result.pages} página(s) procesada(s).\n\nEl contenido en Markdown está listo para descargar.`,
         timestamp: new Date(),
         markdown: result.markdown,
       };
-      setMensajes(prev => [...prev, asstMsg]);
+      setMessages(prev => [...prev, assistantMsg]);
     } catch (err) {
-      const errMsg: Message = {
-        id: generarId(),
+      const errorMsg: Message = {
+        id: generateId(),
         role: "assistant",
         content: "Error procesando OCR: " + (err instanceof Error ? err.message : "Error desconocido"),
         timestamp: new Date(),
       };
-      setMensajes(prev => [...prev, errMsg]);
+      setMessages(prev => [...prev, errorMsg]);
     } finally {
-      setProcesandoOCR(false);
+      setProcessingOCR(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
-  function descargarMarkdown(content: string, filename: string) {
+  function downloadMarkdown(content: string, filename: string) {
     const blob = new Blob([content], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -251,58 +253,58 @@ function App() {
     URL.revokeObjectURL(url);
   }
 
-  async function manejarHoyFalte() {
-    if (asignaturas.length === 0) {
-      const errMsg: Message = {
-        id: generarId(),
+  async function handleTodayAbsence() {
+    if (subjects.length === 0) {
+      const errorMsg: Message = {
+        id: generateId(),
         role: "assistant",
         content: "No hay materias cargadas. Creá una primero con 'asistencia' -> 'nueva'.",
         timestamp: new Date(),
       };
-      setMensajes(prev => [...prev, errMsg]);
+      setMessages(prev => [...prev, errorMsg]);
       return;
     }
 
-    const hoy = new Date().toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
 
-    for (const asig of asignaturas) {
+    for (const subject of subjects) {
       try {
-        await registrarFaltaAPI(asig.id, hoy);
+        await registerAbsenceAPI(subject.id, today);
       } catch (e) {
         console.error(e);
       }
     }
 
-    const hoyNombre = new Date().toLocaleDateString("es-AR", { weekday: "long" });
+    const todayName = new Date().toLocaleDateString("es-AR", { weekday: "long" });
     const msg: Message = {
-      id: generarId(),
+      id: generateId(),
       role: "user",
-      content: `Hoy falté (${hoyNombre} ${hoy})`,
+      content: `Hoy falté (${todayName} ${today})`,
       timestamp: new Date(),
     };
-    setMensajes(prev => [...prev, msg]);
-    setCargando(true);
+    setMessages(prev => [...prev, msg]);
+    setLoading(true);
 
     try {
-      const resultados: string[] = [];
-      for (const asig of asignaturas) {
+      const results: string[] = [];
+      for (const subject of subjects) {
         try {
-          const data = await fetchAsistencia(asig.id);
-          resultados.push(`**${asig.nombre}**: ${data.porcentaje}% de asistencia (${data.asistencias}/${data.totalClases} clases). Estado: ${data.estado.replace("_", " ")}.`);
+          const data = await fetchAttendance(subject.id);
+          results.push(`**${subject.name}**: ${data.percentage}% de asistencia (${data.presentCount}/${data.totalClasses} clases). Estado: ${data.status.replace("_", " ")}.`);
         } catch (e) {
           console.error(e);
         }
       }
 
-      const asstMsg: Message = {
-        id: generarId(),
+      const assistantMsg: Message = {
+        id: generateId(),
         role: "assistant",
-        content: "Falta registrada. Aquí está el estado actual:\n\n" + resultados.join("\n"),
+        content: "Falta registrada. Aquí está el estado actual:\n\n" + results.join("\n"),
         timestamp: new Date(),
       };
-      setMensajes(prev => [...prev, asstMsg]);
+      setMessages(prev => [...prev, assistantMsg]);
     } finally {
-      setCargando(false);
+      setLoading(false);
     }
   }
 
@@ -312,23 +314,23 @@ function App() {
         <h1>🤖 Agente Inteligente</h1>
         <span className="subtitle">Basado en Reglas</span>
         <div className="header-actions">
-          <button className="btn btn-secondary" onClick={() => setMostrarPanel(!mostrarPanel)}>
+          <button className="btn btn-secondary" onClick={() => setShowPanel(!showPanel)}>
             📚 Materias
           </button>
-          <button className="btn btn-secondary" onClick={manejarHoyFalte}>
+          <button className="btn btn-secondary" onClick={handleTodayAbsence}>
             📋 Hoy falté
           </button>
         </div>
       </header>
 
       <div className="main">
-        <div className={`chat-container ${mostrarPanel ? "with-panel" : ""}`}>
+        <div className={`chat-container ${showPanel ? "with-panel" : ""}`}>
           <div className="messages">
-            {mensajes.map(msg => (
+            {messages.map(msg => (
               <div key={msg.id} className={`message ${msg.role}`}>
                 <div className="message-header">
                   <span className="message-role">{msg.role === "user" ? "Vos" : "Agente"}</span>
-                  <span className="message-time">{formatearHora(msg.timestamp)}</span>
+                  <span className="message-time">{formatTime(msg.timestamp)}</span>
                 </div>
                 <div className="message-content">
                   {msg.content.split("\n").map((line, i) => (
@@ -341,7 +343,7 @@ function App() {
                   {msg.markdown && (
                     <button
                       className="btn btn-primary btn-small"
-                      onClick={() => descargarMarkdown(msg.markdown!, "documento.md")}
+                      onClick={() => downloadMarkdown(msg.markdown!, "documento.md")}
                     >
                       📥 Descargar Markdown
                     </button>
@@ -349,7 +351,7 @@ function App() {
                 </div>
               </div>
             ))}
-            {cargando && (
+            {loading && (
               <div className="message assistant">
                 <div className="message-header">
                   <span className="message-role">Agente</span>
@@ -364,19 +366,19 @@ function App() {
             <div ref={chatEndRef} />
           </div>
 
-          <form className="input-container" onSubmit={manejarEnviar}>
+          <form className="input-container" onSubmit={handleSend}>
             <input
               ref={fileInputRef}
               type="file"
               accept=".pdf"
               style={{ display: "none" }}
-              onChange={manejarArchivo}
+              onChange={handleFile}
             />
             <button
               type="button"
               className="btn btn-icon"
               onClick={() => fileInputRef.current?.click()}
-              disabled={cargando || procesandoOCR}
+              disabled={loading || processingOCR}
               title="Adjuntar PDF"
             >
               📎
@@ -386,31 +388,31 @@ function App() {
               value={input}
               onChange={e => setInput(e.target.value)}
               placeholder="Escribí tu mensaje..."
-              disabled={cargando || procesandoOCR}
+              disabled={loading || processingOCR}
             />
-            <button type="submit" className="btn btn-primary" disabled={cargando || procesandoOCR || !input.trim()}>
-              {procesandoOCR ? "⏳" : "Enviar"}
+            <button type="submit" className="btn btn-primary" disabled={loading || processingOCR || !input.trim()}>
+              {processingOCR ? "⏳" : "Enviar"}
             </button>
           </form>
         </div>
 
-        {mostrarPanel && (
+        {showPanel && (
           <aside className="panel">
             <h2>📚 Materias</h2>
-            {asignaturas.length === 0 ? (
+            {subjects.length === 0 ? (
               <p className="empty">No hay materias cargadas.</p>
             ) : (
               <ul className="asignaturas-list">
-                {asignaturas.map(asig => (
-                  <li key={asig.id} className="asignatura-item">
-                    <strong>{asig.nombre}</strong>
-                    <span className="asignatura-dates">{asig.inicio} → {asig.fin}</span>
+                {subjects.map(subject => (
+                  <li key={subject.id} className="asignatura-item">
+                    <strong>{subject.name}</strong>
+                    <span className="asignatura-dates">{subject.start} → {subject.end}</span>
                     <span className="asignatura-dias">
-                      {JSON.parse(asig.dias_semana).map((d: number) =>
+                      {JSON.parse(subject.weekdays).map((d: number) =>
                         ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d]
                       ).join(", ")}
                     </span>
-                    <span className="asignatura-porcentaje">Min: {asig.porcentaje_asistencia_min}%</span>
+                    <span className="asignatura-porcentaje">Min: {subject.minimumAttendancePercentage}%</span>
                   </li>
                 ))}
               </ul>

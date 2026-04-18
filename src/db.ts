@@ -35,64 +35,64 @@ db.run(`
   )
 `);
 
-export function getConfig(clave: string): string | null {
-  const row = db.query("SELECT valor FROM config WHERE clave = ?").get([clave]) as { valor: string } | undefined;
+export function getConfig(key: string): string | null {
+  const row = db.query("SELECT valor FROM config WHERE clave = ?").get([key]) as { valor: string } | undefined;
   return row?.valor ?? null;
 }
 
-export function setConfig(clave: string, valor: string): void {
-  db.run("INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)", [clave, valor]);
+export function setConfig(key: string, value: string): void {
+  db.run("INSERT OR REPLACE INTO config (clave, valor) VALUES (?, ?)", [key, value]);
 }
 
-export function createAsignatura(asignatura: {
-  nombre: string;
-  inicio: string;
-  fin: string;
-  dias_semana: number[];
-  porcentaje_asistencia_min: number;
-  examenes: string[];
-  recuperatorios: string[];
+export function createSubject(subject: {
+  name: string;
+  start: string;
+  end: string;
+  weekdays: number[];
+  minimumAttendancePercentage: number;
+  exams: string[];
+  makeupExams: string[];
 }): number {
   const stmt = db.prepare(`
     INSERT INTO asignaturas (nombre, inicio, fin, dias_semana, porcentaje_asistencia_min, examenes, recuperatorios)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const result = stmt.run([
-    asignatura.nombre,
-    asignatura.inicio,
-    asignatura.fin,
-    JSON.stringify(asignatura.dias_semana),
-    asignatura.porcentaje_asistencia_min,
-    JSON.stringify(asignatura.examenes),
-    JSON.stringify(asignatura.recuperatorios)
+    subject.name,
+    subject.start,
+    subject.end,
+    JSON.stringify(subject.weekdays),
+    subject.minimumAttendancePercentage,
+    JSON.stringify(subject.exams),
+    JSON.stringify(subject.makeupExams)
   ]);
   return result.lastInsertRowid as number;
 }
 
-export function getAllAsignaturas() {
+export function getAllSubjects() {
   return db.query("SELECT * FROM asignaturas ORDER BY created_at DESC").all() as any[];
 }
 
-export function getAsignaturaById(id: number) {
+export function getSubjectById(id: number) {
   return db.query("SELECT * FROM asignaturas WHERE id = ?").get([id]) as any | undefined;
 }
 
-export function deleteAsignatura(id: number) {
+export function deleteSubject(id: number) {
   db.run("DELETE FROM asignaturas WHERE id = ?", [id]);
 }
 
-export function registrarFalta(asignaturaId: number, fecha: string) {
+export function registerAbsence(subjectId: number, date: string) {
   const stmt = db.prepare(`
     INSERT INTO faltas (asignatura_id, fecha) VALUES (?, ?)
   `);
-  return stmt.run([asignaturaId, fecha]);
+  return stmt.run([subjectId, date]);
 }
 
-export function getFaltasPorAsignatura(asignaturaId: number) {
-  return db.query("SELECT * FROM faltas WHERE asignatura_id = ? ORDER BY fecha DESC").all([asignaturaId]) as any[];
+export function getAbsencesBySubject(subjectId: number) {
+  return db.query("SELECT * FROM faltas WHERE asignatura_id = ? ORDER BY fecha DESC").all([subjectId]) as any[];
 }
 
-export function deleteFalta(id: number) {
+export function deleteAbsence(id: number) {
   db.run("DELETE FROM faltas WHERE id = ?", [id]);
 }
 

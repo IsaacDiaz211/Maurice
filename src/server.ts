@@ -2,18 +2,18 @@ import { serve } from "bun";
 import {
   getConfig,
   setConfig,
-  createAsignatura,
-  getAllAsignaturas,
-  getAsignaturaById,
-  deleteAsignatura,
-  registrarFalta,
-  getFaltasPorAsignatura,
-  deleteFalta,
+  createSubject,
+  getAllSubjects,
+  getSubjectById,
+  deleteSubject,
+  registerAbsence,
+  getAbsencesBySubject,
+  deleteAbsence,
 } from "./db";
 import { processPDFWithOCR } from "./ocr";
-import { calcularDiasClase, calcularPorcentajeAsistencia } from "./asistencia";
-import { fetchFeriados } from "./feriados";
-import { procesarMensaje, crearContextoInicial, type AgentContext } from "./agent";
+import { calculateClassDays, calculateAttendancePercentage } from "./attendance";
+import { fetchHolidays } from "./holidays";
+import { processMessage, createInitialContext, type AgentContext } from "./agent";
 import homepage from "./frontend/index.html";
 
 const PORT = parseInt(Bun.env.PORT || "3000", 10);
@@ -47,16 +47,16 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   if (path === "/api/chat" && method === "POST") {
-    const body = await req.json() as { mensaje: string; contexto?: AgentContext };
-    const { mensaje, contexto } = body;
+    const body = await req.json() as { message: string; context?: AgentContext };
+    const { message, context } = body;
 
-    if (!mensaje) {
-      return error("Falta el campo 'mensaje'");
+    if (!message) {
+      return error("Falta el campo 'message'");
     }
 
-    const ctx = contexto || crearContextoInicial();
-    const response = await procesarMensaje(mensaje, ctx);
-    return json({ ...response, contexto: { ...ctx, state: response.nextState } });
+    const ctx = context || createInitialContext();
+    const response = await processMessage(message, ctx);
+    return json({ ...response, context: { ...ctx, state: response.nextState } });
   }
 
   if (path === "/api/ocr" && method === "POST") {
@@ -94,94 +94,115 @@ async function handleRequest(req: Request): Promise<Response> {
 
   if (path === "/api/asignaturas" && method === "POST") {
     const body = await req.json() as {
-      nombre: string;
-      inicio: string;
-      fin: string;
-      dias_semana: number[];
-      porcentaje_asistencia_min: number;
-      examenes?: string[];
-      recuperatorios?: string[];
+      name: string;
+      start: string;
+      end: string;
+      weekdays: number[];
+      minimumAttendancePercentage: number;
+      exams?: string[];
+      makeupExams?: string[];
     };
-    const { nombre, inicio, fin, dias_semana, porcentaje_asistencia_min, examenes, recuperatorios } = body;
+    const { name, start, end, weekdays, minimumAttendancePercentage, exams, makeupExams } = body;
 
-    if (!nombre || !inicio || !fin || !dias_semana || !porcentaje_asistencia_min) {
+    if (!name || !start || !end || !weekdays || !minimumAttendancePercentage) {
       return error("Faltan campos requeridos");
     }
 
-    const id = createAsignatura({
-      nombre,
-      inicio,
-      fin,
-      dias_semana,
-      porcentaje_asistencia_min,
-      examenes: examenes || [],
-      recuperatorios: recuperatorios || [],
+    const id = createSubject({
+      name,
+      start,
+      end,
+      weekdays,
+      minimumAttendancePercentage,
+      exams: exams || [],
+      makeupExams: makeupExams || [],
     });
 
     return json({ id, success: true });
   }
 
   if (path === "/api/asignaturas" && method === "GET") {
-    const asignaturas = getAllAsignaturas();
-    return json(asignaturas);
+    const rows = getAllSubjects();
+    const subjects = rows.map((row: any) => ({
+      id: row.id,
+      name: row.nombre,
+      start: row.inicio,
+      end: row.fin,
+      weekdays: row.dias_semana,
+      minimumAttendancePercentage: row.porcentaje_asistencia_min,
+      exams: row.examenes,
+      makeupExams: row.recuperatorios,
+      created_at: row.created_at,
+    }));
+    return json(subjects);
   }
 
   if (path === "/api/asignaturas" && method === "DELETE") {
     const id = parseInt(url.searchParams.get("id") || "", 10);
     if (isNaN(id)) return error("ID inválido");
-    deleteAsignatura(id);
+    deleteSubject(id);
     return json({ success: true });
   }
 
   if (path === "/api/asistencia" && method === "GET") {
-    const asignaturaId = parseInt(url.searchParams.get("id") || "", 10);
-    if (isNaN(asignaturaId)) return error("Falta ID de asignatura");
+    const subjectId = parseInt(url.searchParams.get("id") || "", 10);
+    if (isNaN(subjectId)) return error("Falta ID de asignatura");
 
-    const asignatura = getAsignaturaById(asignaturaId);
-    if (!asignatura) return error("Asignatura no encontrada", 404);
+    const subjectRow = getSubjectById(subjectId);
+    if (!subjectRow) return error("Asignatura no encontrada", 404);
 
-    const faltas = getFaltasPorAsignatura(asignaturaId);
-    const anioInicio = new Date(asignatura.inicio).getFullYear();
-    const feriados = await fetchFeriados(anioInicio);
+    const absences = getAbsencesBySubject(subjectId);
+    const startYear = new Date(subjectRow.inicio).getFullYear();
+    const holidays = await fetchHolidays(startYear);
 
-    const calculo = calcularDiasClase(
-      asignatura.inicio,
-      asignatura.fin,
-      JSON.parse(asignatura.dias_semana),
-      feriados,
-      JSON.parse(asignatura.examenes),
-      JSON.parse(asignatura.recuperatorios)
+    const calculation = calculateClassDays(
+      subjectRow.inicio,
+      subjectRow.fin,
+      JSON.parse(subjectRow.dias_semana),
+      holidays,
+      JSON.parse(subjectRow.examenes),
+      JSON.parse(subjectRow.recuperatorios)
     );
 
-    const resultado = calcularPorcentajeAsistencia(
-      calculo.total,
-      faltas.length,
-      asignatura.porcentaje_asistencia_min
+    const result = calculateAttendancePercentage(
+      calculation.total,
+      absences.length,
+      subjectRow.porcentaje_asistencia_min
     );
 
     return json({
-      asignatura,
-      diasDeClase: calculo.dias,
-      ...resultado,
+      subject: {
+        id: subjectRow.id,
+        name: subjectRow.nombre,
+        start: subjectRow.inicio,
+        end: subjectRow.fin,
+        weekdays: subjectRow.dias_semana,
+        minimumAttendancePercentage: subjectRow.porcentaje_asistencia_min,
+        exams: subjectRow.examenes,
+        makeupExams: subjectRow.recuperatorios,
+        created_at: subjectRow.created_at,
+      },
+      classDays: calculation.days,
+      ...result,
     });
   }
 
   if (path === "/api/faltas" && method === "POST") {
-    const body = await req.json() as { asignatura_id: number; fecha: string };
-    const { asignatura_id, fecha } = body;
+    const body = await req.json() as { subject_id: number; date: string };
+    const { subject_id, date } = body;
 
-    if (!asignatura_id || !fecha) {
-      return error("Faltan campos requeridos (asignatura_id, fecha)");
+    if (!subject_id || !date) {
+      return error("Faltan campos requeridos (subject_id, date)");
     }
 
-    registrarFalta(asignatura_id, fecha);
+    registerAbsence(subject_id, date);
     return json({ success: true });
   }
 
   if (path === "/api/faltas" && method === "DELETE") {
     const id = parseInt(url.searchParams.get("id") || "", 10);
     if (isNaN(id)) return error("ID inválido");
-    deleteFalta(id);
+    deleteAbsence(id);
     return json({ success: true });
   }
 
