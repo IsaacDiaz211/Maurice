@@ -19,11 +19,3 @@ export function isHoliday(date: string, holidays: Holiday[]): boolean {
   return holidays.some((h) => h.date === date);
 }
 
-export function getHolidaysByRange(start: string, end: string, holidays: Holiday[]): Holiday[] {
-  const startDate = new Date(start);
-  const endDate = new Date(end);
-  return holidays.filter((h) => {
-    const d = new Date(h.date);
-    return d >= startDate && d <= endDate;
-  });
-}

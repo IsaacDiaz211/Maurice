@@ -11,7 +11,6 @@ export type AgentState =
   | "ocr_init"
   | "ocr_upload"
   | "attendance_init"
-  | "attendance_create"
   | "attendance_select"
   | "attendance_name"
   | "attendance_start"
@@ -20,15 +19,13 @@ export type AgentState =
   | "attendance_percentage"
   | "attendance_exams"
   | "attendance_makeup"
-  | "api_key_init"
-  | "api_key_input";
+  | "api_key_init";
 
 export interface AgentContext {
   state: AgentState;
   pendingOcrFile?: File;
   pendingSubject?: PendingSubject;
   selectedSubjectId?: number;
-  holidaysCache?: Record<number, Holiday[]>;
 }
 
 export interface AgentResponse {
@@ -78,8 +75,11 @@ export async function processMessage(
     case "attendance_init":
       return handleAttendanceInit(normalizedMessage, context);
 
-    case "attendance_create":
-      return handleAttendanceCreate(normalizedMessage, context);
+    case "attendance_select":
+      return handleAttendanceSelect(normalizedMessage, context);
+
+    case "ocr_upload":
+      return handleOcrUpload(normalizedMessage, context);
 
     case "attendance_name":
       return handleAttendanceName(normalizedMessage, context);
@@ -103,7 +103,7 @@ export async function processMessage(
       return handleAttendanceMakeup(normalizedMessage, context);
 
     case "api_key_init":
-      return handleApiKeyInit(normalizedMessage, context);
+      return handleApiKeyInit(normalizedMessage, message, context);
 
     default:
       return {
@@ -218,20 +218,6 @@ function handleAttendanceInit(normalizedMessage: string, context: AgentContext):
   return {
     message: "Respondé 'existente' para consultar una materia guardada, o 'nueva' para crear una.",
     nextState: "attendance_init",
-  };
-}
-
-function handleAttendanceCreate(normalizedMessage: string, context: AgentContext): AgentResponse {
-  if (normalizedMessage.includes("cancelar")) {
-    return {
-      message: "Operación cancelada. Volvé a escribir 'asistencia' cuando quieras.",
-      nextState: "idle",
-    };
-  }
-
-  return {
-    message: "Para cancelar, escribí 'cancelar'.",
-    nextState: context.state,
   };
 }
 
@@ -424,7 +410,29 @@ function handleAttendanceMakeup(normalizedMessage: string, context: AgentContext
   };
 }
 
-function handleApiKeyInit(normalizedMessage: string, context: AgentContext): AgentResponse {
+function handleAttendanceSelect(normalizedMessage: string, context: AgentContext): AgentResponse {
+  if (normalizedMessage.includes("cancelar")) {
+    return {
+      message: "Operación cancelada.",
+      nextState: "idle",
+    };
+  }
+
+  return {
+    message: "Seleccionado. Para consultar tu asistencia o registrar faltas, usá el panel de materias o el botón 'Hoy falté'.",
+    nextState: "idle",
+    data: { selectedSubjectName: normalizedMessage },
+  };
+}
+
+function handleOcrUpload(normalizedMessage: string, context: AgentContext): AgentResponse {
+  return {
+    message: "Usá el botón de adjuntar archivo (📎) para subir tu PDF. Una vez subido, lo procesaré automáticamente.",
+    nextState: "ocr_upload",
+  };
+}
+
+function handleApiKeyInit(normalizedMessage: string, originalMessage: string, context: AgentContext): AgentResponse {
   if (normalizedMessage.includes("cancelar")) {
     return {
       message: "Operación cancelada.",

@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { isClassDay } from "../attendance";
 
 interface Message {
   id: string;
@@ -29,6 +30,15 @@ interface AgentContext {
   holidaysCache?: unknown;
 }
 
+interface PendingSubject {
+  name: string;
+  start?: string;
+  end?: string;
+  weekdays?: number[];
+  minimumAttendancePercentage?: number;
+  exams?: string[];
+}
+
 interface ChatResponse {
   message: string;
   nextState: string;
@@ -36,9 +46,32 @@ interface ChatResponse {
   data?: {
     action?: string;
     apiKey?: string;
-    pendingSubject?: unknown;
+    pendingSubject?: PendingSubject;
     makeupDates?: string[];
   };
+}
+
+function safeJsonParse<T>(str: string, fallback: T): T {
+  try {
+    return JSON.parse(str) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function renderMessageLine(line: string): string {
+  return escapeHtml(line)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/^(\d+\.\s)/, (_, num) => `<span style="color:#6366f1">${num}</span>`);
 }
 
 function generateId(): string {
@@ -162,8 +195,30 @@ function App() {
       let assistantContent = response.message;
 
       if (response.data?.action === "create_subject") {
+        const pending = response.data.pendingSubject;
+        const makeupDates = response.data.makeupDates ?? [];
+        if (pending?.name && pending.start && pending.end && pending.weekdays && pending.minimumAttendancePercentage !== undefined) {
+          await fetch("/api/asignaturas", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: pending.name,
+              start: pending.start,
+              end: pending.end,
+              weekdays: pending.weekdays,
+              minimumAttendancePercentage: pending.minimumAttendancePercentage,
+              exams: pending.exams || [],
+              makeupExams: makeupDates,
+            }),
+          });
+        }
         await fetchSubjects().then(setSubjects);
         assistantContent = response.message + "\n\n✅ Materia guardada correctamente.";
+      }
+
+      if (response.data?.action === "save_api_key" && response.data.apiKey) {
+        await saveAPIKey(response.data.apiKey);
+        assistantContent = response.message;
       }
 
       if (assistantContent.includes("[LISTA_MATERIAS]")) {
@@ -197,7 +252,7 @@ function App() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== "application/pdf") {
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       const errorMsg: Message = {
         id: generateId(),
         role: "assistant",
@@ -265,9 +320,11 @@ function App() {
       return;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("sv-SE");
 
     for (const subject of subjects) {
+      const weekdays = safeJsonParse<number[]>(subject.weekdays, []);
+      if (!isClassDay(today, weekdays)) continue;
       try {
         await registerAbsenceAPI(subject.id, today);
       } catch (e) {
@@ -334,11 +391,7 @@ function App() {
                 </div>
                 <div className="message-content">
                   {msg.content.split("\n").map((line, i) => (
-                    <p key={i} dangerouslySetInnerHTML={{
-                      __html: line
-                        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-                        .replace(/^(\d+\.\s)/, (_, num) => `<span style="color:#6366f1">${num}</span>`)
-                    }} />
+                    <p key={i} dangerouslySetInnerHTML={{ __html: renderMessageLine(line) }} />
                   ))}
                   {msg.markdown && (
                     <button
@@ -408,7 +461,7 @@ function App() {
                     <strong>{subject.name}</strong>
                     <span className="asignatura-dates">{subject.start} → {subject.end}</span>
                     <span className="asignatura-dias">
-                      {JSON.parse(subject.weekdays).map((d: number) =>
+                      {safeJsonParse<number[]>(subject.weekdays, []).map((d: number) =>
                         ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d]
                       ).join(", ")}
                     </span>

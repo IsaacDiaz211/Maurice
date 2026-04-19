@@ -18,6 +18,14 @@ import homepage from "./frontend/index.html";
 
 const PORT = parseInt(Bun.env.PORT || "3000", 10);
 
+function safeJsonParse<T>(str: string, fallback: T): T {
+  try {
+    return JSON.parse(str) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
@@ -38,15 +46,16 @@ function error(message: string, status = 400) {
 }
 
 async function handleRequest(req: Request): Promise<Response> {
-  const url = new URL(req.url);
-  const path = url.pathname;
-  const method = req.method;
+  try {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const method = req.method;
 
-  if (method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders() });
-  }
+    if (method === "OPTIONS") {
+      return new Response(null, { headers: corsHeaders() });
+    }
 
-  if (path === "/api/chat" && method === "POST") {
+    if (path === "/api/chat" && method === "POST") {
     const body = await req.json() as { message: string; context?: AgentContext };
     const { message, context } = body;
 
@@ -104,8 +113,31 @@ async function handleRequest(req: Request): Promise<Response> {
     };
     const { name, start, end, weekdays, minimumAttendancePercentage, exams, makeupExams } = body;
 
-    if (!name || !start || !end || !weekdays || !minimumAttendancePercentage) {
-      return error("Faltan campos requeridos");
+    if (!name || typeof name !== "string" || name.trim().length < 2) {
+      return error("Nombre inválido (mínimo 2 caracteres)");
+    }
+
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+    if (!datePattern.test(start) || !datePattern.test(end)) {
+      return error("Formato de fecha inválido. Usá YYYY-MM-DD");
+    }
+
+    const startDate = new Date(start + "T00:00:00");
+    const endDate = new Date(end + "T00:00:00");
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      return error("Fechas inválidas");
+    }
+
+    if (endDate < startDate) {
+      return error("La fecha de fin no puede ser anterior a la de inicio");
+    }
+
+    if (!Array.isArray(weekdays) || weekdays.length === 0 || !weekdays.every(d => typeof d === "number" && d >= 0 && d <= 6)) {
+      return error("Días de clase inválidos");
+    }
+
+    if (typeof minimumAttendancePercentage !== "number" || isNaN(minimumAttendancePercentage) || minimumAttendancePercentage < 0 || minimumAttendancePercentage > 100) {
+      return error("Porcentaje de asistencia inválido (debe ser entre 0 y 100)");
     }
 
     const id = createSubject({
@@ -152,16 +184,26 @@ async function handleRequest(req: Request): Promise<Response> {
     if (!subjectRow) return error("Asignatura no encontrada", 404);
 
     const absences = getAbsencesBySubject(subjectId);
-    const startYear = new Date(subjectRow.inicio).getFullYear();
-    const holidays = await fetchHolidays(startYear);
+    const startYear = new Date(subjectRow.inicio + "T00:00:00").getFullYear();
+    const endYear = new Date(subjectRow.fin + "T00:00:00").getFullYear();
+    let holidays: Awaited<ReturnType<typeof fetchHolidays>> = [];
+    try {
+      holidays = await fetchHolidays(startYear);
+      if (endYear !== startYear) {
+        const endYearHolidays = await fetchHolidays(endYear);
+        holidays = holidays.concat(endYearHolidays);
+      }
+    } catch {
+      holidays = [];
+    }
 
     const calculation = calculateClassDays(
       subjectRow.inicio,
       subjectRow.fin,
-      JSON.parse(subjectRow.dias_semana),
+      safeJsonParse(subjectRow.dias_semana, [] as number[]),
       holidays,
-      JSON.parse(subjectRow.examenes),
-      JSON.parse(subjectRow.recuperatorios)
+      safeJsonParse(subjectRow.examenes, [] as string[]),
+      safeJsonParse(subjectRow.recuperatorios, [] as string[])
     );
 
     const result = calculateAttendancePercentage(
@@ -207,6 +249,10 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   return error("Ruta no encontrada", 404);
+  } catch (err) {
+    console.error(err);
+    return error(err instanceof Error ? err.message : "Error interno del servidor", 500);
+  }
 }
 
 console.log(`🚀 Servidor iniciado en http://localhost:${PORT}`);

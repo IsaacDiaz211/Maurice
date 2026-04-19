@@ -35,8 +35,12 @@ db.run(`
   )
 `);
 
+db.run(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_faltas_unique ON faltas(asignatura_id, fecha)
+`);
+
 export function getConfig(key: string): string | null {
-  const row = db.query("SELECT valor FROM config WHERE clave = ?").get([key]) as { valor: string } | undefined;
+  const row = db.query("SELECT valor FROM config WHERE clave = ?").get(key) as { valor: string } | undefined;
   return row?.valor ?? null;
 }
 
@@ -57,7 +61,7 @@ export function createSubject(subject: {
     INSERT INTO asignaturas (nombre, inicio, fin, dias_semana, porcentaje_asistencia_min, examenes, recuperatorios)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  const result = stmt.run([
+  const result = stmt.run(
     subject.name,
     subject.start,
     subject.end,
@@ -65,16 +69,35 @@ export function createSubject(subject: {
     subject.minimumAttendancePercentage,
     JSON.stringify(subject.exams),
     JSON.stringify(subject.makeupExams)
-  ]);
+  );
   return result.lastInsertRowid as number;
 }
 
+export interface SubjectRow {
+  id: number;
+  nombre: string;
+  inicio: string;
+  fin: string;
+  dias_semana: string;
+  porcentaje_asistencia_min: number;
+  examenes: string;
+  recuperatorios: string;
+  created_at: string;
+}
+
+export interface AbsenceRow {
+  id: number;
+  asignatura_id: number;
+  fecha: string;
+  created_at: string;
+}
+
 export function getAllSubjects() {
-  return db.query("SELECT * FROM asignaturas ORDER BY created_at DESC").all() as any[];
+  return db.query("SELECT * FROM asignaturas ORDER BY created_at DESC").all() as SubjectRow[];
 }
 
 export function getSubjectById(id: number) {
-  return db.query("SELECT * FROM asignaturas WHERE id = ?").get([id]) as any | undefined;
+  return db.query("SELECT * FROM asignaturas WHERE id = ?").get(id) as SubjectRow | undefined;
 }
 
 export function deleteSubject(id: number) {
@@ -83,13 +106,13 @@ export function deleteSubject(id: number) {
 
 export function registerAbsence(subjectId: number, date: string) {
   const stmt = db.prepare(`
-    INSERT INTO faltas (asignatura_id, fecha) VALUES (?, ?)
+    INSERT OR IGNORE INTO faltas (asignatura_id, fecha) VALUES (?, ?)
   `);
-  return stmt.run([subjectId, date]);
+  return stmt.run(subjectId, date);
 }
 
 export function getAbsencesBySubject(subjectId: number) {
-  return db.query("SELECT * FROM faltas WHERE asignatura_id = ? ORDER BY fecha DESC").all([subjectId]) as any[];
+  return db.query("SELECT * FROM faltas WHERE asignatura_id = ? ORDER BY fecha DESC").all(subjectId) as AbsenceRow[];
 }
 
 export function deleteAbsence(id: number) {

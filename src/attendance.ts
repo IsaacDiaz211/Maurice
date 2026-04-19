@@ -66,7 +66,8 @@ export function calculateAttendancePercentage(
   absences: number,
   minimumPercentage: number
 ): AttendanceResult {
-  const presentCount = totalClasses - absences;
+  const safeAbsences = Math.min(absences, totalClasses);
+  const presentCount = totalClasses - safeAbsences;
   const percentage = totalClasses > 0 ? (presentCount / totalClasses) * 100 : 0;
   const minimumRequired = Math.ceil(totalClasses * (minimumPercentage / 100));
   const maxAbsences = totalClasses - minimumRequired;
@@ -82,7 +83,7 @@ export function calculateAttendancePercentage(
 
   return {
     totalClasses,
-    absences,
+    absences: safeAbsences,
     presentCount,
     percentage: Math.round(percentage * 100) / 100,
     minimumRequired,

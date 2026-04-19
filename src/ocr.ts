@@ -60,6 +60,17 @@ export async function processPDFWithOCR(file: File): Promise<OCRResult> {
     .map((p) => p.markdown)
     .join("\n\n---\n\n");
 
+  try {
+    await fetch(`${MISTRAL_BASE_URL}/v1/files/${fileId}`, {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
+  } catch {
+    // Ignore cleanup errors
+  }
+
   return {
     markdown,
     pages: ocrData.pages.length,
