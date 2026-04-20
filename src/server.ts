@@ -65,7 +65,11 @@ async function handleRequest(req: Request): Promise<Response> {
 
     const ctx = context || createInitialContext();
     const response = await processMessage(message, ctx);
-    return json({ ...response, context: { ...ctx, state: response.nextState } });
+    const updatedContext: AgentContext = { ...ctx, state: response.nextState };
+    if (response.data?.pendingSubject) {
+      updatedContext.pendingSubject = response.data.pendingSubject as AgentContext["pendingSubject"];
+    }
+    return json({ ...response, context: updatedContext });
   }
 
   if (path === "/api/ocr" && method === "POST") {

@@ -308,7 +308,7 @@ function App() {
     URL.revokeObjectURL(url);
   }
 
-  async function handleTodayAbsence() {
+  async function handleAddAbsence() {
     if (subjects.length === 0) {
       const errorMsg: Message = {
         id: generateId(),
@@ -320,23 +320,54 @@ function App() {
       return;
     }
 
-    const today = new Date().toLocaleDateString("sv-SE");
+    const rawInput = window.prompt("¿Qué día querés registrar? Ingresá YYYY-MM-DD o 'hoy' para el día actual.");
+    if (!rawInput) return;
+
+    let dateStr: string;
+    const input = rawInput.trim().toLowerCase();
+    if (input === "hoy") {
+      dateStr = new Date().toLocaleDateString("sv-SE");
+    } else {
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      if (!datePattern.test(input)) {
+        const errorMsg: Message = {
+          id: generateId(),
+          role: "assistant",
+          content: "Formato de fecha inválido. Usá YYYY-MM-DD o 'hoy'.",
+          timestamp: new Date(),
+        };
+        setMessages(prev => [...prev, errorMsg]);
+        return;
+      }
+      const testDate = new Date(input + "T00:00:00");
+      if (isNaN(testDate.getTime())) {
+        const errorMsg: Message = {
+          id: generateId(),
+          role: "assistant",
+          content: "Fecha inválida. Usá YYYY-MM-DD o 'hoy'.",
+          timestamp: new Date(),
+        };
+        setMessages(prev => [...prev, errorMsg]);
+        return;
+      }
+      dateStr = input;
+    }
 
     for (const subject of subjects) {
       const weekdays = safeJsonParse<number[]>(subject.weekdays, []);
-      if (!isClassDay(today, weekdays)) continue;
+      if (!isClassDay(dateStr, weekdays)) continue;
       try {
-        await registerAbsenceAPI(subject.id, today);
+        await registerAbsenceAPI(subject.id, dateStr);
       } catch (e) {
         console.error(e);
       }
     }
 
-    const todayName = new Date().toLocaleDateString("es-AR", { weekday: "long" });
+    const dateLabel = new Date(dateStr + "T00:00:00").toLocaleDateString("es-AR", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
     const msg: Message = {
       id: generateId(),
       role: "user",
-      content: `Hoy falté (${todayName} ${today})`,
+      content: `Agregar falta (${dateLabel})`,
       timestamp: new Date(),
     };
     setMessages(prev => [...prev, msg]);
@@ -374,8 +405,8 @@ function App() {
           <button className="btn btn-secondary" onClick={() => setShowPanel(!showPanel)}>
             📚 Materias
           </button>
-          <button className="btn btn-secondary" onClick={handleTodayAbsence}>
-            📋 Hoy falté
+          <button className="btn btn-secondary" onClick={handleAddAbsence}>
+            📋 Agregar falta
           </button>
         </div>
       </header>
