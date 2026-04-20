@@ -57,6 +57,7 @@ src/
 ├── ocr.ts             # Integración Mistral OCR
 ├── asistencia.ts      # Cálculo de días de clase y porcentajes
 ├── feriados.ts        # API ArgentinaDatos
+├── docs/              # Documentación
 └── frontend/
     ├── App.tsx        # Componente React principal (100% React)
     └── styles.css
