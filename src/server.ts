@@ -56,21 +56,21 @@ async function handleRequest(req: Request): Promise<Response> {
     }
 
     if (path === "/api/chat" && method === "POST") {
-    const body = await req.json() as { message: string; context?: AgentContext };
-    const { message, context } = body;
+      const body = await req.json() as { message: string; context?: AgentContext };
+      const { message, context } = body;
 
-    if (!message) {
-      return error("Falta el campo 'message'");
-    }
+      if (!message) {
+        return error("Falta el campo 'message'");
+      }
 
-    const ctx = context || createInitialContext();
-    const response = await processMessage(message, ctx);
-    const updatedContext: AgentContext = { ...ctx, state: response.nextState };
-    if (response.data?.pendingSubject) {
-      updatedContext.pendingSubject = response.data.pendingSubject as AgentContext["pendingSubject"];
+      const ctx = context || createInitialContext();
+      const response = await processMessage(message, ctx);
+      const updatedContext: AgentContext = { ...ctx, state: response.nextState };
+      if (response.data?.pendingSubject) {
+        updatedContext.pendingSubject = response.data.pendingSubject as AgentContext["pendingSubject"];
+      }
+      return json({ ...response, context: updatedContext });
     }
-    return json({ ...response, context: updatedContext });
-  }
 
   if (path === "/api/ocr" && method === "POST") {
     try {

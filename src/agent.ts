@@ -452,7 +452,7 @@ function handleApiKeyInit(normalizedMessage: string, originalMessage: string, co
     nextState: "idle",
     data: {
       action: "save_api_key",
-      apiKey: normalizedMessage.trim(),
+      apiKey: originalMessage.trim(),
     },
   };
 }

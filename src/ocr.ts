@@ -41,8 +41,10 @@ export async function processPDFWithOCR(file: File): Promise<OCRResult> {
     },
     body: JSON.stringify({
       model: "mistral-ocr-latest",
-      file_id: fileId,
-      include_page_base64: false,
+      document: {
+        file_id: fileId,
+      },
+      include_image_base64: false,
     }),
   });
 
